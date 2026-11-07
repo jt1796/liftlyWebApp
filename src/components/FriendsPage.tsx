@@ -402,6 +402,11 @@ const FriendsPage = () => {
       workouts: sharedData.workouts.filter((item) => item.uid === uid).map((item) => item.workout),
     })),
   ], [currentUser, ownWorkoutsQuery.data, acceptedFriendUids, sharedData.workouts]);
+  const workoutFeed = useMemo(() => [
+    ...sharedData.workouts,
+    ...(currentUser ? (ownWorkoutsQuery.data ?? []).map((workout) => ({ uid: currentUser.uid, workout })) : []),
+  ].sort((a, b) => b.workout.date.getTime() - a.workout.date.getTime()),
+  [sharedData.workouts, currentUser, ownWorkoutsQuery.data]);
   const getLifterName = (uid: string) => uid === currentUser?.uid
     ? currentUser.displayName ?? 'You'
     : profiles[uid]?.displayName ?? 'Friend';
@@ -559,13 +564,15 @@ const FriendsPage = () => {
           {tab > 0 && sharedError && <Alert severity="error" sx={{ mt: 2 }}>{(sharedError as Error).message}</Alert>}
           {tab > 0 && sharedLoading && <CircularProgress sx={{ my: 3 }} />}
           {tab === 1 && !sharedLoading && <Stack spacing={1.5} sx={{ mt: 2 }}>
-            {sharedData.workouts.length === 0 ? <Paper variant="outlined" sx={{ p: 3, textAlign: 'center', color: 'text.secondary' }}>No friend workouts to show yet.</Paper> : sharedData.workouts.map(({ uid, workout }) => {
+            {workoutFeed.length === 0 ? <Paper variant="outlined" sx={{ p: 3, textAlign: 'center', color: 'text.secondary' }}>No workouts to show yet.</Paper> : workoutFeed.map(({ uid, workout }) => {
               const workoutId = `${uid}-${workout.id ?? workout.date.getTime()}`;
               const isExpanded = expandedWorkoutId === workoutId;
-              const friendWorkouts = sharedData.workouts.filter((item) => item.uid === uid).map((item) => item.workout);
-              const workoutPRs = calculateAllPRs(friendWorkouts).filter((pr) =>
+              const lifterWorkouts = workoutHistoryByLifter.find((item) => item.uid === uid)?.workouts ?? [];
+              const workoutPRs = calculateAllPRs(lifterWorkouts).filter((pr) =>
                 pr.oldValue !== null && pr.date.getTime() === workout.date.getTime()
               );
+              const lifterName = getLifterName(uid);
+              const lifterProfile = uid === currentUser.uid ? null : profiles[uid];
               return <Card variant="outlined" key={workoutId}>
                 <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
                   <Box
@@ -581,10 +588,10 @@ const FriendsPage = () => {
                     }}
                     sx={{ display: 'flex', gap: 2, alignItems: 'center', p: 2, cursor: 'pointer' }}
                   >
-                    <Avatar src={profiles[uid]?.photoURL ?? undefined}>{(profiles[uid]?.displayName ?? '?')[0].toUpperCase()}</Avatar>
+                    <Avatar src={lifterProfile?.photoURL ?? undefined}>{lifterName[0].toUpperCase()}</Avatar>
                     <Box sx={{ minWidth: 0, flex: 1 }}>
                       <Typography fontWeight={700}>{workout.title || workout.exercises.map((item) => item.name).join(', ') || 'Workout'}</Typography>
-                      <Typography variant="body2" color="text.secondary">{profiles[uid]?.displayName ?? 'Friend'} · {workout.date.toLocaleDateString()} · {workout.exercises.length} exercises</Typography>
+                      <Typography variant="body2" color="text.secondary">{lifterName} · {workout.date.toLocaleDateString()} · {workout.exercises.length} exercises</Typography>
                       <Typography variant="caption" color="text.secondary">{workout.exercises.map((item) => item.name).join(' · ')}</Typography>
                     </Box>
                     {workoutPRs.length > 0 && <Tooltip title={<Box sx={{ p: 0.5 }}>
