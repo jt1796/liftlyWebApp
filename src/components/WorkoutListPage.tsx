@@ -11,10 +11,12 @@ import {
   Divider,
   Tooltip,
   Box,
+  IconButton,
 } from '@mui/material';
 import WorkspacePremiumIcon from '@mui/icons-material/WorkspacePremium';
+import DownloadIcon from '@mui/icons-material/Download';
 import { useQuery } from '@tanstack/react-query';
-import { getWorkoutsForUser, calculateAllPRs, calculateTotalWorkoutWeight, getWorkoutWeightObject } from '../utils';
+import { getWorkoutsForUser, calculateAllPRs, calculateTotalWorkoutWeight, getWorkoutWeightObject, calculateOneRepMax } from '../utils';
 import { useAuth } from '../contexts/auth-context-utils';
 import { Link } from 'react-router-dom';
 
@@ -35,11 +37,74 @@ const WorkoutListPage: React.FC = () => {
     return calculateAllPRs(workouts).filter((pr) => pr.oldValue !== null);
   }, [workouts]);
 
+  const handleExport = () => {
+    if (!workouts) return;
+
+    const exportData = {
+      format: 'Liftly workout export',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      note: 'Each set is a separate JSON object and repeats its exercise name for easy searching. PR annotations identify sets that established a new record at the time of the workout.',
+      workouts: workouts.map((workout) => {
+        const workoutPRs = allPRs.filter((pr) => pr.date.getTime() === workout.date.getTime());
+        return {
+          id: workout.id,
+          title: workout.title ?? null,
+          date: workout.date.toISOString(),
+          prs: workoutPRs.map((pr) => ({
+            exercise: pr.exerciseName,
+            type: pr.type,
+            value: pr.value,
+            previousValue: pr.oldValue,
+          })),
+          exercises: workout.exercises.map((exercise) => ({
+            name: exercise.name,
+            sets: exercise.sets.map((set, index) => {
+              const e1rm = calculateOneRepMax(set.weight, set.reps);
+              const exercisePRs = workoutPRs.filter((pr) => pr.exerciseName === exercise.name);
+              const setPRs = exercisePRs.filter((pr) =>
+                (pr.type === 'Max Weight' && set.weight === pr.value) ||
+                (pr.type === 'E1RM' && e1rm === pr.value)
+              );
+              return {
+                setNumber: index + 1,
+                exercise: exercise.name,
+                weight: set.weight,
+                reps: set.reps,
+                estimatedOneRepMax: e1rm,
+                prs: setPRs.map((pr) => ({ type: pr.type, value: pr.value, previousValue: pr.oldValue })),
+              };
+            }),
+          })),
+        };
+      }),
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `liftly-workouts-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <Container sx={{ mt: 4, mb: 4 }}>
+    <Container sx={{ mt: 4, mb: 4, position: 'relative' }}>
       {isLoading && <CircularProgress />}
       {error && <Alert severity="error">{(error as Error).message}</Alert>}
       {workouts && (
+        <>
+        <Tooltip title="Export workouts as JSON">
+          <IconButton
+            aria-label="Export workouts as JSON"
+            onClick={handleExport}
+            size="small"
+            sx={{ position: 'absolute', top: 0, right: 24, zIndex: 1 }}
+          >
+            <DownloadIcon />
+          </IconButton>
+        </Tooltip>
         <List>
           {(() => {
             let lastMonth: number | null = null;
@@ -154,6 +219,7 @@ const WorkoutListPage: React.FC = () => {
             });
           })()}
         </List>
+        </>
       )}
     </Container>
   );
