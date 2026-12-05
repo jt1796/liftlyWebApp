@@ -81,6 +81,24 @@ const CalculatorPage: React.FC = () => {
   const [calcReps, setCalcReps] = useState<string>('5');
   const [calcStep, setCalcStep] = useState<string>('5');
 
+  // Weight plate calculator (target total includes the selected bar/base weight).
+  const [plateTarget, setPlateTarget] = useState<string>('315');
+  const [plateBase, setPlateBase] = useState<string>('45');
+  const plateValues = [45, 35, 25, 10, 5, 2.5, 1.25];
+  const plateBreakdown = useMemo(() => {
+    const target = Number(plateTarget);
+    const base = Number(plateBase);
+    if (!Number.isFinite(target) || !Number.isFinite(base) || target < base || target < 0 || base < 0) return null;
+    let remaining = Math.round(((target - base) / 2) * 100) / 100;
+    const plates: number[] = [];
+    plateValues.forEach((value) => {
+      const count = Math.floor((remaining + 1e-8) / value);
+      for (let i = 0; i < count; i += 1) plates.push(value);
+      remaining = Math.round((remaining - count * value) * 100) / 100;
+    });
+    return { target, base, plates, remainder: remaining };
+  }, [plateTarget, plateBase]);
+
   // Handle preset exercise selection for E1RM Breaker
   const handleExerciseChange = (_event: React.SyntheticEvent, newValue: string | null) => {
     setSelectedExercise(newValue);
@@ -234,6 +252,7 @@ const CalculatorPage: React.FC = () => {
             iconPosition="start"
             label="1RM & Percentages"
           />
+          <Tab icon={<FitnessCenter fontSize="small" />} iconPosition="start" label="Weight Plates" />
         </Tabs>
       </Box>
 
@@ -640,6 +659,59 @@ const CalculatorPage: React.FC = () => {
                   </CardContent>
                 </Card>
               </Box>
+            )}
+          </Grid>
+        </Grid>
+      )}
+
+      {activeTab === 2 && (
+        <Grid container spacing={3}>
+          <Grid size={{ xs: 12, md: 5 }}>
+            <Card sx={{ height: '100%', boxShadow: 2 }}>
+              <CardContent>
+                <Typography variant="h6" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <FitnessCenter color="primary" /> Weight Plate Calculator
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                  Enter the total loaded weight and the bar or base weight. Plates are calculated for one side.
+                </Typography>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+                  <TextField label="Total weight" type="number" value={plateTarget} onChange={(e) => setPlateTarget(e.target.value)} InputProps={{ endAdornment: <InputAdornment position="end">lbs/kg</InputAdornment> }} size="small" />
+                  <TextField select label="Base weight" value={plateBase} onChange={(e) => setPlateBase(e.target.value)} size="small" SelectProps={{ native: true }}>
+                    {[0, 5, 45, 135].map((weight) => <option key={weight} value={weight}>{weight}</option>)}
+                  </TextField>
+                  <Typography variant="caption" color="text.secondary">Available plates per side: 45, 35, 25, 10, 5, 2.5, 1.25</Typography>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid size={{ xs: 12, md: 7 }}>
+            {!plateBreakdown || plateBreakdown.remainder > 0.001 ? (
+              <Alert severity="warning">{!plateBreakdown ? 'Total weight must be at least the base weight.' : `The available plates cannot make this weight exactly. ${plateBreakdown.remainder} per side remains.`}</Alert>
+            ) : (
+              <Card sx={{ boxShadow: 2 }}>
+                <CardContent>
+                  <Typography variant="h5" sx={{ fontWeight: 'bold' }}>{plateBreakdown.target} total</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>{plateBreakdown.base} base + {plateBreakdown.plates.reduce((sum, p) => sum + p, 0) * 2} in plates</Typography>
+                  <Box role="img" aria-label={`Bar loaded with ${plateBreakdown.plates.join(', ') || 'no'} plates on each side`} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', overflowX: 'auto', minHeight: 145, px: 1 }}>
+                    <Box sx={{ width: 42, height: 12, bgcolor: 'text.secondary', borderRadius: '6px 0 0 6px', flexShrink: 0 }} />
+                    {[...plateBreakdown.plates].reverse().map((weight, index) => (
+                      <Box key={`left-${index}`} title={`${weight} plate`} sx={{ width: weight >= 25 ? 22 : weight >= 10 ? 16 : 12, height: weight >= 45 ? 112 : weight >= 25 ? 94 : weight >= 10 ? 70 : 48, bgcolor: weight >= 45 ? '#1976d2' : weight >= 25 ? '#d32f2f' : weight >= 10 ? '#f9a825' : '#616161', border: '2px solid rgba(255,255,255,.55)', borderRadius: 1, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: 10, fontWeight: 700, writingMode: 'vertical-rl' }}>{weight}</Box>
+                    ))}
+                    <Box sx={{ width: 72, height: 8, bgcolor: 'text.secondary', flexShrink: 0 }} />
+                    {plateBreakdown.plates.map((weight, index) => (
+                      <Box key={`right-${index}`} title={`${weight} plate`} sx={{ width: weight >= 25 ? 22 : weight >= 10 ? 16 : 12, height: weight >= 45 ? 112 : weight >= 25 ? 94 : weight >= 10 ? 70 : 48, bgcolor: weight >= 45 ? '#1976d2' : weight >= 25 ? '#d32f2f' : weight >= 10 ? '#f9a825' : '#616161', border: '2px solid rgba(255,255,255,.55)', borderRadius: 1, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: 10, fontWeight: 700, writingMode: 'vertical-rl' }}>{weight}</Box>
+                    ))}
+                    <Box sx={{ width: 42, height: 12, bgcolor: 'text.secondary', borderRadius: '0 6px 6px 0', flexShrink: 0 }} />
+                  </Box>
+                  <Typography variant="subtitle1" sx={{ textAlign: 'center', mt: 1, fontWeight: 600 }}>
+                    Per side: {plateBreakdown.plates.length ? plateBreakdown.plates.join(' + ') : 'no plates'}
+                  </Typography>
+                  <Box sx={{ display: 'flex', justifyContent: 'center', gap: 2, mt: 2, flexWrap: 'wrap' }}>
+                    {[[45, '#1976d2'], [25, '#d32f2f'], [10, '#f9a825'], [2.5, '#616161']].map(([weight, color]) => <Chip key={weight} size="small" label={`${weight} plate`} sx={{ bgcolor: color, color: 'white' }} />)}
+                  </Box>
+                </CardContent>
+              </Card>
             )}
           </Grid>
         </Grid>
