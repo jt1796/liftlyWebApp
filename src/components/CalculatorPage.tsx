@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Container,
   Typography,
@@ -69,6 +69,8 @@ const getCurrentWorkoutDefaults = () => {
   }
 };
 
+const plateValues = [45, 25, 10, 5, 2.5, 1.25];
+
 const CalculatorPage: React.FC = () => {
   const { currentUser } = useAuth();
   const { darkMode } = useApp();
@@ -99,21 +101,18 @@ const CalculatorPage: React.FC = () => {
 
   // E1RM Breaker State
   const [selectedExercise, setSelectedExercise] = useState<string | null>(currentWorkoutDefaults.exercise);
-  const [targetE1RM, setTargetE1RM] = useState<string>('150');
+  const [targetE1RMOverride, setTargetE1RMOverride] = useState<string | null>(null);
+  const defaultTargetE1RM = useMemo(() => {
+    if (!workouts || !currentWorkoutDefaults.exercise) return null;
+    return getLatestExercisePRs(workouts, currentWorkoutDefaults.exercise).e1rm?.value.toString() ?? null;
+  }, [workouts, currentWorkoutDefaults.exercise]);
+  const targetE1RM = targetE1RMOverride ?? defaultTargetE1RM ?? '150';
   const [minReps, setMinReps] = useState<string>('3');
   const [maxReps, setMaxReps] = useState<string>('20');
   const isDefaultExerciseDB = /\bdb\b/i.test(currentWorkoutDefaults.exercise ?? '');
   const [weightStep, setWeightStep] = useState<string>(isDefaultExerciseDB ? '10' : '5');
   const [startingWeight, setStartingWeight] = useState<string>(isDefaultExerciseDB ? '10' : '45');
   const [sortBy, setSortBy] = useState<'reps' | 'difference'>('reps');
-  const defaultExercisePRApplied = useRef(false);
-
-  useEffect(() => {
-    if (!workouts || !currentWorkoutDefaults.exercise || defaultExercisePRApplied.current) return;
-    const latestPRs = getLatestExercisePRs(workouts, currentWorkoutDefaults.exercise);
-    if (latestPRs.e1rm) setTargetE1RM(latestPRs.e1rm.value.toString());
-    defaultExercisePRApplied.current = true;
-  }, [workouts, currentWorkoutDefaults.exercise]);
 
   // 1RM Percentages State
   const [calcWeight, setCalcWeight] = useState<string>('135');
@@ -123,7 +122,6 @@ const CalculatorPage: React.FC = () => {
   // Weight plate calculator (target total includes the selected bar/base weight).
   const [plateTarget, setPlateTarget] = useState<string>(currentWorkoutDefaults.weight?.toString() ?? '315');
   const [plateBase, setPlateBase] = useState<string>('45');
-  const plateValues = [45, 25, 10, 5, 2.5, 1.25];
   const plateBreakdown = useMemo(() => {
     const target = Number(plateTarget);
     const base = Number(plateBase);
@@ -153,7 +151,7 @@ const CalculatorPage: React.FC = () => {
       if (workouts) {
         const latestPRs = getLatestExercisePRs(workouts, newValue);
         if (latestPRs.e1rm) {
-          setTargetE1RM(latestPRs.e1rm.value.toString());
+          setTargetE1RMOverride(latestPRs.e1rm.value.toString());
         }
       }
     } else {
@@ -337,7 +335,7 @@ const CalculatorPage: React.FC = () => {
                     label="Target E1RM"
                     type="number"
                     value={targetE1RM}
-                    onChange={(e) => setTargetE1RM(e.target.value)}
+                    onChange={(e) => setTargetE1RMOverride(e.target.value)}
                     InputProps={{
                       endAdornment: <InputAdornment position="end">lbs/kg</InputAdornment>,
                     }}
