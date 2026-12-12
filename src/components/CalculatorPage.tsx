@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Container,
   Typography,
@@ -40,11 +40,41 @@ import {
   getLatestExercisePRs,
 } from '../utils';
 
+const getCurrentWorkoutDefaults = () => {
+  try {
+    const storedWorkout = localStorage.getItem('liftly-currentWorkout');
+    if (!storedWorkout) return { exercise: null, weight: null };
+
+    const workout = JSON.parse(storedWorkout);
+    const exercises = Array.isArray(workout.exercises) ? workout.exercises : [];
+    const exercise = exercises.find((item: { sets?: unknown[] }) => !item.sets?.length)
+      ?? exercises[exercises.length - 1]
+      ?? null;
+
+    let weight: number | null = null;
+    for (let exerciseIndex = exercises.length - 1; exerciseIndex >= 0 && weight === null; exerciseIndex -= 1) {
+      const sets = Array.isArray(exercises[exerciseIndex].sets) ? exercises[exerciseIndex].sets : [];
+      for (let setIndex = sets.length - 1; setIndex >= 0; setIndex -= 1) {
+        const setWeight = Number(sets[setIndex]?.weight);
+        if (Number.isFinite(setWeight)) {
+          weight = setWeight;
+          break;
+        }
+      }
+    }
+
+    return { exercise: typeof exercise?.name === 'string' ? exercise.name : null, weight };
+  } catch {
+    return { exercise: null, weight: null };
+  }
+};
+
 const CalculatorPage: React.FC = () => {
   const { currentUser } = useAuth();
   const { darkMode } = useApp();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const [currentWorkoutDefaults] = useState(getCurrentWorkoutDefaults);
 
   const [activeTab, setActiveTab] = useState(0);
 
@@ -68,13 +98,22 @@ const CalculatorPage: React.FC = () => {
   }, [workouts]);
 
   // E1RM Breaker State
-  const [selectedExercise, setSelectedExercise] = useState<string | null>(null);
+  const [selectedExercise, setSelectedExercise] = useState<string | null>(currentWorkoutDefaults.exercise);
   const [targetE1RM, setTargetE1RM] = useState<string>('150');
   const [minReps, setMinReps] = useState<string>('3');
   const [maxReps, setMaxReps] = useState<string>('20');
-  const [weightStep, setWeightStep] = useState<string>('5');
-  const [startingWeight, setStartingWeight] = useState<string>('45');
+  const isDefaultExerciseDB = /\bdb\b/i.test(currentWorkoutDefaults.exercise ?? '');
+  const [weightStep, setWeightStep] = useState<string>(isDefaultExerciseDB ? '10' : '5');
+  const [startingWeight, setStartingWeight] = useState<string>(isDefaultExerciseDB ? '10' : '45');
   const [sortBy, setSortBy] = useState<'reps' | 'difference'>('reps');
+  const defaultExercisePRApplied = useRef(false);
+
+  useEffect(() => {
+    if (!workouts || !currentWorkoutDefaults.exercise || defaultExercisePRApplied.current) return;
+    const latestPRs = getLatestExercisePRs(workouts, currentWorkoutDefaults.exercise);
+    if (latestPRs.e1rm) setTargetE1RM(latestPRs.e1rm.value.toString());
+    defaultExercisePRApplied.current = true;
+  }, [workouts, currentWorkoutDefaults.exercise]);
 
   // 1RM Percentages State
   const [calcWeight, setCalcWeight] = useState<string>('135');
@@ -82,9 +121,9 @@ const CalculatorPage: React.FC = () => {
   const [calcStep, setCalcStep] = useState<string>('5');
 
   // Weight plate calculator (target total includes the selected bar/base weight).
-  const [plateTarget, setPlateTarget] = useState<string>('315');
+  const [plateTarget, setPlateTarget] = useState<string>(currentWorkoutDefaults.weight?.toString() ?? '315');
   const [plateBase, setPlateBase] = useState<string>('45');
-  const plateValues = [45, 35, 25, 10, 5, 2.5, 1.25];
+  const plateValues = [45, 25, 10, 5, 2.5, 1.25];
   const plateBreakdown = useMemo(() => {
     const target = Number(plateTarget);
     const base = Number(plateBase);
@@ -379,43 +418,6 @@ const CalculatorPage: React.FC = () => {
               </Alert>
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                {/* Best Sets Highlight Card */}
-                {bestSets.length > 0 && (
-                  <Card
-                    sx={{
-                      background: darkMode === 'dark'
-                        ? 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)'
-                        : 'linear-gradient(135deg, #e0e7ff 0%, #c7d2fe 100%)',
-                      border: '1px solid',
-                      borderColor: darkMode === 'dark' ? 'primary.dark' : 'primary.light',
-                      boxShadow: 2,
-                    }}
-                  >
-                    <CardContent>
-                      <Box display="flex" alignItems="center" gap={1} sx={{ mb: 1 }}>
-                        <Star sx={{ color: 'warning.main' }} />
-                        <Typography variant="subtitle1" fontWeight="bold">
-                          Optimal Set to Break E1RM (Least Effort Increase)
-                        </Typography>
-                      </Box>
-                      <Typography variant="body2" color="text.secondary" paragraph>
-                        These sets break your target E1RM of <strong>{targetE1RM}</strong> by the smallest amount possible:
-                      </Typography>
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
-                        {bestSets.map((s, idx) => (
-                          <Chip
-                            key={idx}
-                            label={`${s.weight} × ${s.reps} reps (E1RM: ${s.e1rm} | +${s.difference.toFixed(1)})`}
-                            color="primary"
-                            variant="filled"
-                            sx={{ fontWeight: 'bold', fontSize: '1rem', py: 2 }}
-                          />
-                        ))}
-                      </Box>
-                    </CardContent>
-                  </Card>
-                )}
-
                 {/* Table of all calculated sets */}
                 <Card sx={{ boxShadow: 2 }}>
                   <CardContent>
@@ -680,7 +682,7 @@ const CalculatorPage: React.FC = () => {
                   <TextField select label="Base weight" value={plateBase} onChange={(e) => setPlateBase(e.target.value)} size="small" SelectProps={{ native: true }}>
                     {[0, 5, 45, 135].map((weight) => <option key={weight} value={weight}>{weight}</option>)}
                   </TextField>
-                  <Typography variant="caption" color="text.secondary">Available plates per side: 45, 35, 25, 10, 5, 2.5, 1.25</Typography>
+                  <Typography variant="caption" color="text.secondary">Available plates per side: 45, 25, 10, 5, 2.5, 1.25</Typography>
                 </Box>
               </CardContent>
             </Card>
